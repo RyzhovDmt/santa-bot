@@ -7,7 +7,8 @@ const MAX_CUSTOM_PHRASES = 100;
 const MAX_CUSTOM_FLAVOR = 200;
 
 // Own phrases per notification in a game; short flavor lists may be longer.
-export const maxCustomPhrases = (key) => (PHRASES[key]?.flavor ? MAX_CUSTOM_FLAVOR : MAX_CUSTOM_PHRASES);
+// Free chat draws from many short phrases, so it gets the larger limit too.
+export const maxCustomPhrases = (key) => (PHRASES[key]?.flavor || key === 'chat' ? MAX_CUSTOM_FLAVOR : MAX_CUSTOM_PHRASES);
 
 // Reminder tone escalates with the number of the reminder a participant gets (1st, 2nd, ...).
 // A stage applies from its `from` number up to the next stage; the last stage covers the rest.
