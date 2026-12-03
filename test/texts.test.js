@@ -143,3 +143,11 @@ test('names get playful variants from the game settings', async () => {
   for (const v of ['Сергей', 'СэрГей', 'Серёга', 'СэрГей-кун']) assert.ok(seen.has(v), v);
   assert.equal(nameFor({}, { name: 'Дима Рыжов' }, () => 0.9), 'Дима');
 });
+
+test('noSoft phrases never reach soft-mode participants', () => {
+  const game = { phrases: { addresses: [{ id: 1, text: 'шакалёнок', noSoft: true }, { id: 2, text: 'котик' }] } };
+  for (let i = 0; i < 50; i++) {
+    const text = pickPhrase(game, 'draw', { title: 'x' }, { random: () => (i % 10) / 10, soft: true });
+    assert.doesNotMatch(text, /Шакалёнок/);
+  }
+});

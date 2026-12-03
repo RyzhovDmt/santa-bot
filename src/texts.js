@@ -338,7 +338,10 @@ function trimPunctuation(text) {
 const SOFT_HARSH_WEIGHT = 0.15;
 
 // Uniform pick when nothing is harsh or the recipient isn't soft.
-function weightedPick(items, soft, random) {
+// `noSoft: true` phrases are never picked for soft-mode participants.
+function weightedPick(allItems, soft, random) {
+  const kept = soft ? allItems.filter((item) => !item.noSoft) : allItems;
+  const items = kept.length ? kept : allItems;
   const weight = (item) => (soft && item.harsh ? SOFT_HARSH_WEIGHT : 1);
   let r = random() * items.reduce((sum, item) => sum + weight(item), 0);
   for (const item of items) {

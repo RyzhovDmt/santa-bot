@@ -74,13 +74,14 @@ for (const [key, texts] of Object.entries(pack)) {
   for (const entry of texts) {
     const text = (typeof entry === 'string' ? entry : entry.text).trim();
     const harsh = typeof entry === 'object' && entry.harsh === true;
+    const noSoft = typeof entry === 'object' && entry.noSoft === true;
     const error = validatePhrase(key, text);
     if (error) report.push(`✘ ${key}: "${text}" — ${error.split('\n')[0]}`);
     else if (list.some((p) => p.text === text)) continue;
     else if (list.length >= maxCustomPhrases(key)) report.push(`✘ ${key}: limit ${maxCustomPhrases(key)} reached, "${text}" skipped`);
     else {
       game.nextPhraseId = (game.nextPhraseId ?? 0) + 1;
-      list.push({ id: game.nextPhraseId, text, by: 'import', ...(harsh && { harsh: true }) });
+      list.push({ id: game.nextPhraseId, text, by: 'import', ...(harsh && { harsh: true }), ...(noSoft && { noSoft: true }) });
       added++;
     }
   }
