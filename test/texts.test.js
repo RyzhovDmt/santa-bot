@@ -134,3 +134,12 @@ test('a farewell closes the message after the catchphrase', () => {
   assert.equal(withCatchphrase(game, 'Текст', () => 0), 'Текст\n\n💬 База\n\n👋 Аста ла виста');
   assert.equal(withCatchphrase(game, 'Текст', () => 0.99), 'Текст');
 });
+
+test('names get playful variants from the game settings', async () => {
+  const { nameFor } = await import('../src/texts.js');
+  const game = { nicknames: { 'Сергей': ['СэрГей', 'Серёга'] }, honorifics: { default: ['кун'] } };
+  const seen = new Set();
+  for (let i = 0; i < 300; i++) seen.add(nameFor(game, { name: 'Сергей Лобозенков' }));
+  for (const v of ['Сергей', 'СэрГей', 'Серёга', 'СэрГей-кун']) assert.ok(seen.has(v), v);
+  assert.equal(nameFor({}, { name: 'Дима Рыжов' }, () => 0.9), 'Дима');
+});

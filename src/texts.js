@@ -454,11 +454,20 @@ function honorificsFor(game, participant) {
 }
 
 // Value for {name}: the first name (as people call each other), now and then with an honorific.
+// Playful name variants from the game settings (game.nicknames = { "Сергей": ["СэрГей", "Серёга"] }),
+// picked at random together with the plain first name.
+function nicknameFor(game, first, random) {
+  const own = Object.entries(game.nicknames ?? {}).find(([name]) => name.toLowerCase() === first.toLowerCase());
+  const variants = [first, ...(own ? own[1] : [])];
+  return variants[Math.floor(random() * variants.length)];
+}
+
 export function nameFor(game, participant, random = Math.random) {
   const first = shortName(participant).split(' ')[0];
+  const name = nicknameFor(game, first, random);
   const list = honorificsFor(game, participant);
-  if (!list.length || random() >= HONORIFIC_CHANCE) return first;
-  return `${first}-${list[Math.floor(random() * list.length)]}`;
+  if (!list.length || random() >= HONORIFIC_CHANCE) return name;
+  return `${name}-${list[Math.floor(random() * list.length)]}`;
 }
 
 // Soft mode: set by the organizer per participant, or by first name from game.softNames (e.g. from a phrase pack).
