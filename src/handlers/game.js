@@ -5,7 +5,7 @@ import {
   BTN, HELP, STATUS_TITLE, button, cancelKeyboard, displayName, gameDetails, giftDetails, inline, mainMenu,
 } from '../ui.js';
 import {
-  flavored, isSoft, nameFor, pickPhrase, toneFor, withCatchphrase,
+  dealPhrases, flavored, isSoft, nameFor, pickPhrase, pickTemplate, shortName, toneFor, withCatchphrase,
 } from '../texts.js';
 
 const MIN_PLAYERS = 3;
@@ -15,6 +15,7 @@ const MAX_TITLE = 100;
 const MAX_BUDGET = 100;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 chars: byte % 32 is unbiased
 const CODE_LENGTH = 8;
+const REVEAL_AGAIN = '🎉 Разослать раскрытие ещё раз';
 
 const SETTINGS = {
   budget: {
@@ -52,7 +53,7 @@ function infoKeyboard(game, userId) {
       if (setting.allowed(game)) rows.push([button(setting.label, `set.${field}`, c)]);
     }
     if (game.status === 'open') rows.push([button('🎲 Провести жеребьёвку', 'draw', c)]);
-    if (game.status === 'drawn') rows.push([button('🎉 Раскрыть Сант', 'reveal.ask', c)]);
+    if (game.status !== 'open') rows.push([button(game.status === 'drawn' ? '🎉 Раскрыть Сант' : REVEAL_AGAIN, 'reveal.ask', c)]);
     if (game.status !== 'revealed') rows.push([button('🙊 Мягкий тон', 'soft.menu', c)]);
     rows.push([button('🗑 Удалить игру', 'cancel.ask', c)]);
   } else if (game.status === 'open') {
@@ -311,7 +312,13 @@ async function runDraw(app, ctx, game) {
 }
 
 function askReveal(app, ctx, game) {
-  if (game.status !== 'drawn') return ctx.reply(game.status === 'open' ? 'Сначала нужно провести жеребьёвку.' : 'Санты уже раскрыты.');
+  if (game.status === 'open') return ctx.reply('Сначала нужно провести жеребьёвку.');
+  if (game.status === 'revealed') {
+    return ctx.reply(
+      'Санты уже раскрыты. Разослать всем ещё раз, кто был их Сантой?',
+      inline([[button('🎉 Да, разослать', 'reveal.again', game.code), button('Отмена', 'dismiss')]]),
+    );
+  }
   const early = game.giftDate && daysBetween(app.today(), game.giftDate) > 0
     ? `\n\n⚠️ Дата вручения ещё не наступила (${formatDate(game.giftDate)}).`
     : '';
@@ -326,21 +333,49 @@ async function reveal(app, ctx, game) {
   game.status = 'revealed';
   game.revealedAt = new Date().toISOString();
   await app.store.save();
+  return sendReveal(app, ctx, game, { first: true });
+}
+
+function revealAgain(app, ctx, game) {
+  if (game.status !== 'revealed') return askReveal(app, ctx, game);
+  return sendReveal(app, ctx, game);
+}
+
+// The first reveal deals phrases and credits marked `first`, repeats use the rest.
+async function sendReveal(app, ctx, game, { first = false } = {}) {
+  // Removes the confirmation button, so a second tap doesn't send everything twice.
   await ctx.editMessageText('Раскрываем Сант 🎉').catch(() => {});
 
   const name = (id) => game.participants[id].name;
   const chains = cycles(game.pairs).map((cycle) => [...cycle, cycle[0]].map(name).join(' → ')).join('\n\n');
-  await app.broadcast(Object.keys(game.participants).map((to) => ({
-    to,
-    text: withCatchphrase(game, [
-      pickPhrase(game, 'reveal', { name: nameFor(game, game.participants[to]), title: game.title, santa: name(santaOf(game.pairs, to)) }, toneFor(game, game.participants[to])),
-      '',
-      `Тебе дарит: ${name(santaOf(game.pairs, to))}`,
-      '',
-      `Кто кому дарит:\n${chains}`,
-    ].join('\n'), toneFor(game, game.participants[to])),
-    extra: mainMenu(game),
-  })));
+  const ids = Object.keys(game.participants);
+  // Usual farewells promise reminders "tomorrow", so the reveal has its own list; no catchphrases here.
+  const farewells = dealPhrases(game, 'revealFarewells', ids.length);
+  const isFirst = (p) => Boolean(p.first);
+  const templates = first ? dealPhrases(game, 'reveal', ids.length, { filter: isFirst }) : [];
+  const credits = dealPhrases(game, 'revealCredits', ids.length, { prefer: (p) => isFirst(p) === first });
+  const failed = await app.broadcast(ids.map((to, i) => {
+    const santa = name(santaOf(game.pairs, to));
+    const tone = toneFor(game, game.participants[to]);
+    const template = templates[i] ?? pickTemplate(game, 'reveal', tone);
+    return {
+      to,
+      text: [
+        pickPhrase(game, 'reveal', { name: nameFor(game, game.participants[to]), title: game.title, santa: shortName(game.participants[santaOf(game.pairs, to)]) }, { ...tone, template }),
+        ...(template.includes('{santa}') ? [] : ['', `🎅 Твой Тайный Санта: ${santa}`]),
+        '',
+        `Кто кому дарил:\n${chains}`,
+        ...(farewells[i] ? ['', `👋 ${farewells[i]}`] : []),
+        ...(credits[i] ? ['', credits[i]] : []),
+      ].join('\n'),
+      extra: mainMenu(game),
+    };
+  }));
+
+  const report = failed.length
+    ? `\n\nНе удалось отправить (возможно, заблокировали бота):\n${failed.map(name).join('\n')}\nКогда разблокируют — разошли ещё раз: «${BTN.info}» → «${REVEAL_AGAIN}».`
+    : '';
+  return ctx.reply(`Санты раскрыты. Сообщение получили: ${ids.length - failed.length} из ${ids.length}.${report}`);
 }
 
 function askCancel(ctx, game) {
@@ -433,6 +468,7 @@ export function register(app) {
   bot.command('reveal', (ctx) => ownGame(app, ctx, (game) => askReveal(app, ctx, game)));
   app.onAction('reveal.ask', ownerOnly((ctx, game) => askReveal(app, ctx, game)));
   app.onAction('reveal.yes', ownerOnly((ctx, game) => reveal(app, ctx, game)));
+  app.onAction('reveal.again', ownerOnly((ctx, game) => revealAgain(app, ctx, game)));
 
   bot.command('cancel', (ctx) => ownGame(app, ctx, (game) => askCancel(ctx, game)));
   app.onAction('cancel.ask', ownerOnly((ctx, game) => askCancel(ctx, game)));

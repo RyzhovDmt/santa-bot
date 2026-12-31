@@ -17,9 +17,11 @@ const ID_TO_NAME = Object.fromEntries(Object.entries(NAME_TO_ID).map(([k, id]) =
 let env;
 let sent;
 let updateId;
+let blocked; // user id that blocked the bot
 
 const apiTransformer = async (prev, method, payload) => {
   sent.push({ method, to: String(payload.chat_id ?? ''), text: payload.text ?? '', payload });
+  if (blocked && String(payload.chat_id) === blocked) return { ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' };
   const result = method === 'sendMessage' || method === 'copyMessage' || method === 'editMessageText'
     ? { message_id: sent.length, date: 0, chat: { id: payload.chat_id, type: 'private' }, text: payload.text }
     : true;
@@ -30,6 +32,7 @@ beforeEach(() => {
   env = { BOT_TOKEN: '123456:test', BOT_USERNAME: 'test_santa_bot', BOT_TIMEZONE: 'Europe/Moscow', DB: new FakeD1() };
   sent = [];
   updateId = 1;
+  blocked = null;
 });
 
 async function handle(update) {
@@ -174,12 +177,68 @@ test('gift bought status, reveal and cancel', async () => {
 
   assert.match((await press('B', `reveal.ask:${code}`))[0].text, /только организатор/);
   const revealed = await press('A', `reveal.yes:${code}`);
-  assert.equal(revealed.filter((m) => m.text.includes('Тебе дарит')).length, 3);
+  assert.equal(revealed.filter((m) => m.text.includes('Твой Тайный Санта:')).length, 3);
   assert.equal(loadGame().status, 'revealed');
 
   await press('A', `cancel.yes:${code}`);
   assert.equal(env.DB.db.prepare('SELECT count(*) AS n FROM games').get().n, 0);
   assert.equal(env.DB.db.prepare('SELECT count(*) AS n FROM users WHERE game IS NOT NULL').get().n, 0);
+});
+
+test('reveal works on any date, names the right santa, reports failures and can be repeated', async () => {
+  const code = await setupGame();
+  assert.match((await press('A', `reveal.again:${code}`))[0].text, /Сначала нужно провести жеребьёвку/);
+  await say('A', `/giftdate ${dateIn(20)}`);
+  await press('A', `draw:${code}`);
+  const { pairs } = loadGame();
+
+  // Before the reveal "again" only asks for confirmation; nobody else gets anything.
+  const early = await press('A', `reveal.again:${code}`);
+  assert.deepEqual(early.map((m) => m.to), [NAME_TO_ID.A]);
+  assert.match(early[0].text, /Отменить это нельзя/);
+
+  blocked = NAME_TO_ID.C;
+  const first = await press('A', `reveal.yes:${code}`);
+  assert.match(first.at(-1).text, /получили: 2 из 3[^]*Вика/);
+  // A second tap on the old confirmation button sends nothing to the others.
+  assert.deepEqual((await press('A', `reveal.yes:${code}`)).map((m) => m.to), [NAME_TO_ID.A]);
+
+  blocked = null;
+  assert.match(JSON.stringify((await say('A', 'ℹ️ Об игре'))[0].payload), /Разослать раскрытие ещё раз/);
+  assert.match((await press('B', `reveal.again:${code}`))[0].text, /только организатор/);
+  const again = await press('A', `reveal.again:${code}`);
+  assert.match(again.at(-1).text, /получили: 3 из 3\.$/);
+  for (const [giver, receiver] of Object.entries(pairs)) {
+    const message = again.find((m) => m.method === 'sendMessage' && m.to === receiver);
+    assert.ok(message.text.includes(`Твой Тайный Санта: ${USERS[ID_TO_NAME[giver]].first_name}\n`));
+  }
+});
+
+test('the first reveal deals only "first" phrases, one per participant', async () => {
+  const code = await setupGame();
+  await press('A', `draw:${code}`);
+  const texts = ['Раз {santa}', 'Два {santa}', 'Три {santa}'];
+  setPhrases(code, {
+    reveal: [{ id: 1, text: 'Обычная' }, ...texts.map((text, i) => ({ id: i + 2, text, first: true }))],
+    farewells: [{ id: 5, text: 'До завтра' }],
+    catchphrases: [{ id: 9, text: 'База' }],
+    revealFarewells: ['Пока1', 'Пока2', 'Пока3'].map((text, i) => ({ id: i + 6, text })),
+    revealCredits: ['Автор1', 'Автор2', 'Автор3', 'Позже1', 'Позже2'].map((text, i) => ({ id: i + 10, text, ...(i < 3 && { first: true }) })),
+  });
+  const { pairs } = loadGame();
+  const messages = (await press('A', `reveal.yes:${code}`)).filter((m) => m.text.includes('Кто кому дарил:'));
+  assert.deepEqual(messages.map((m) => m.text.split(' ')[0]).sort(), ['Два', 'Раз', 'Три']);
+  assert.deepEqual(messages.map((m) => m.text.split('👋 ')[1].split('\n')[0]).sort(), ['Пока1', 'Пока2', 'Пока3']);
+  assert.deepEqual(messages.map((m) => m.text.split('\n').at(-1)).sort(), ['Автор1', 'Автор2', 'Автор3']);
+  const again = (await press('A', `reveal.again:${code}`)).filter((m) => m.text.includes('Кто кому дарил:'));
+  const credits = again.map((m) => m.text.split('\n').at(-1)).sort();
+  assert.deepEqual(credits.slice(1), ['Позже1', 'Позже2']);
+  for (const m of messages) {
+    const santa = USERS[ID_TO_NAME[Object.keys(pairs).find((g) => pairs[g] === m.to)]].first_name;
+    assert.equal(m.text.split('\n')[0].split(' ')[1], santa);
+    assert.ok(!m.text.includes('💬'));
+    assert.ok(!m.text.includes('Твой Тайный Санта:')); // the phrase already names the santa
+  }
 });
 
 test('cron sends due reminders once a day and only after the reminder hour', async () => {

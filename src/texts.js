@@ -106,7 +106,7 @@ export const PHRASE_GROUPS = {
 };
 
 // Flavor lists: short words prepended to notifications and catchphrases appended, at random.
-const FLAVOR_MAX_LENGTH = { interjections: 40, addresses: 40, catchphrases: 150, farewells: 150 };
+const FLAVOR_MAX_LENGTH = { interjections: 40, addresses: 40, catchphrases: 150, farewells: 150, revealFarewells: 150, revealCredits: 150 };
 const INTERJECTION_CHANCE = 0.6;
 const ADDRESS_CHANCE = 0.75;
 const CATCHPHRASE_CHANCE = 0.5;
@@ -241,6 +241,24 @@ export const PHRASES = {
     placeholders: [],
     defaults: [],
   },
+  revealFarewells: {
+    label: '🏁 Прощания после раскрытия',
+    hint: 'в конце сообщения о раскрытии Сант, вместо обычных прощаний',
+    menuGroup: 'flavor',
+    flavor: true,
+    example: 'Увидимся через год',
+    placeholders: [],
+    defaults: [],
+  },
+  revealCredits: {
+    label: '🎬 Подписи авторов',
+    hint: 'последней строкой в сообщении о раскрытии Сант',
+    menuGroup: 'flavor',
+    flavor: true,
+    example: '🎬 Режиссёр: Дед Мороз',
+    placeholders: [],
+    defaults: [],
+  },
   reveal: {
     label: '🎉 Раскрытие Сант',
     hint: 'когда организатор раскрывает, кто кому дарил',
@@ -369,10 +387,28 @@ function decorate(game, text, opts) {
   return head ? `${head[0].toUpperCase()}${head.slice(1)}! ${text}` : text;
 }
 
-export function pickPhrase(game, key, vars, options) {
+// Phrase text with placeholders, not rendered yet.
+export function pickTemplate(game, key, options) {
   const opts = pickOptions(options);
   const pool = [...PHRASES[key].defaults.map((text) => ({ text })), ...customPhrases(game, key)];
-  return decorate(game, renderPhrase(weightedPick(pool, opts.soft, opts.random).text, vars), opts);
+  return weightedPick(pool, opts.soft, opts.random).text;
+}
+
+export function pickPhrase(game, key, vars, options) {
+  const opts = pickOptions(options);
+  return decorate(game, renderPhrase(opts.template ?? pickTemplate(game, key, opts), vars), opts);
+}
+
+// One phrase per recipient in random order, repeating only when there are more recipients than phrases.
+// Returns [] if the game has no suitable phrases. Phrases matching `prefer` are used up before the others.
+export function dealPhrases(game, key, count, { filter = () => true, prefer = () => true, random = Math.random } = {}) {
+  const deck = customPhrases(game, key).filter(filter);
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  const texts = [...deck.filter(prefer), ...deck.filter((p) => !prefer(p))].map((p) => p.text);
+  return texts.length ? Array.from({ length: count }, (_, i) => texts[i % texts.length]) : [];
 }
 
 // Appends a random catchphrase and/or a farewell to a whole message (sometimes, if the game has any).

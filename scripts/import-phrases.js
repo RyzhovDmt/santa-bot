@@ -7,6 +7,7 @@
 // pack.json: { "phrases": { "<phrase key>": ["text", { "text": "...", "harsh": true }, ...] }, "softNames": ["Ира"] }
 // Keys as in src/texts.js (join, draw, wish1..wish7, lastDay, gift1..gift7, reveal, interjections, addresses, catchphrases).
 // harsh: mat or rough teasing — much rarer for participants in soft mode. softNames: first names that start in soft mode.
+// first: only for "reveal" and "revealCredits" — the first reveal deals these, one per participant.
 // Keep packs with private content outside the repository.
 // Phrases are validated like in the bot, duplicates are skipped, the per-key limit is respected.
 // Imported phrases have no author: only the organizer can delete them.
@@ -37,17 +38,18 @@ function query(sql) {
   return JSON.parse(out.slice(out.indexOf('[')))[0].results;
 }
 
-function loadGame() {
+// Only the lists being imported: a response with every phrase of the game can hang.
+function loadGame(keys) {
   const [row] = query(`SELECT data FROM games WHERE code = '${sqlCode}'`);
   if (!row) throw new Error(`Game ${code} not found`);
   const game = JSON.parse(row.data);
-  game.phrases = Object.fromEntries(query(`SELECT key, data FROM game_phrases WHERE code = '${sqlCode}'`).map((r) => [r.key, JSON.parse(r.data)]));
+  game.phrases = Object.fromEntries(query(`SELECT key, data FROM game_phrases WHERE code = '${sqlCode}' AND key IN (${keys.map((k) => `'${k}'`).join(', ')})`).map((r) => [r.key, JSON.parse(r.data)]));
   return game;
 }
 
 const packFile = JSON.parse(readFileSync(packPath, 'utf8'));
 const pack = packFile.phrases;
-const game = loadGame();
+const game = loadGame(Object.keys(pack).filter((key) => PHRASES[key]));
 game.phrases ??= {};
 const report = [];
 if (packFile.softNames) {
@@ -75,13 +77,14 @@ for (const [key, texts] of Object.entries(pack)) {
     const text = (typeof entry === 'string' ? entry : entry.text).trim();
     const harsh = typeof entry === 'object' && entry.harsh === true;
     const noSoft = typeof entry === 'object' && entry.noSoft === true;
+    const first = typeof entry === 'object' && entry.first === true;
     const error = validatePhrase(key, text);
     if (error) report.push(`✘ ${key}: "${text}" — ${error.split('\n')[0]}`);
     else if (list.some((p) => p.text === text)) continue;
     else if (list.length >= maxCustomPhrases(key)) report.push(`✘ ${key}: limit ${maxCustomPhrases(key)} reached, "${text}" skipped`);
     else {
       game.nextPhraseId = (game.nextPhraseId ?? 0) + 1;
-      list.push({ id: game.nextPhraseId, text, by: 'import', ...(harsh && { harsh: true }), ...(noSoft && { noSoft: true }) });
+      list.push({ id: game.nextPhraseId, text, by: 'import', ...(harsh && { harsh: true }), ...(noSoft && { noSoft: true }), ...(first && { first: true }) });
       added++;
     }
   }
