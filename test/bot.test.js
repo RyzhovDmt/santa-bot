@@ -273,7 +273,7 @@ test('cron sends due reminders once a day and only after the reminder hour', asy
   assert.deepEqual(after.map((r) => r.count), [2, 2]);
 });
 
-test('New Year greeting replaces the gift reminder, goes to everyone once and is mild for soft participants', async () => {
+test('New Year greeting comes at 00:05 instead of the Dec 31 reminder, once, to everyone and is mild for soft participants', async () => {
   const code = await setupGame();
   await press('A', `draw:${code}`);
   await press('C', `gift.bought:${code}`);
@@ -289,11 +289,16 @@ test('New Year greeting replaces the gift reminder, goes to everyone once and is
     await runReminders(app, env.DB, { hour: 19, now: new Date(iso) });
     return sent.map((m) => [ID_TO_NAME[m.to], m.text]);
   };
-  assert.deepEqual(await run('2026-12-31T15:00:00Z'), []); // 18:00 MSK
-  const greetings = Object.fromEntries(await run('2026-12-31T16:00:00Z'));
+  assert.deepEqual(await run('2026-12-31T16:00:00Z'), []); // 19:00 MSK, December 31
+  assert.deepEqual(await run('2026-12-31T20:00:00Z'), []); // 23:00 MSK
+  assert.deepEqual(await run('2026-12-31T21:00:00Z'), []); // 00:00 MSK, the hourly run
+  const all = await run('2026-12-31T21:05:00Z'); // 00:05 MSK
+  assert.equal(all.length, 3);
+  const greetings = Object.fromEntries(all);
   assert.equal(greetings.C, 'Мягко Вика');
   assert.deepEqual([greetings.A, greetings.B].map((t) => t.split(' ')[0]).sort(), ['Жёстко1', 'Жёстко2']);
-  assert.deepEqual(await run('2026-12-31T17:00:00Z'), []);
+  assert.deepEqual(await run('2026-12-31T21:05:00Z'), []);
+  assert.deepEqual(await run('2026-12-31T22:00:00Z'), []);
   assert.deepEqual((await run('2027-01-01T16:00:00Z')).map(([who]) => who).sort(), ['A', 'B']); // usual reminders are back
 });
 

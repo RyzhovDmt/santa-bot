@@ -11,6 +11,11 @@ export function hourIn(timeZone, now = new Date()) {
   return Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now));
 }
 
+export function minuteOfDay(timeZone, now = new Date()) {
+  const minute = new Intl.DateTimeFormat('en-GB', { timeZone, minute: 'numeric' }).format(now);
+  return hourIn(timeZone, now) * 60 + Number(minute);
+}
+
 function toUtc(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return Date.UTC(y, m - 1, d);

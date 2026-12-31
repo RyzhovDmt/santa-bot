@@ -22,7 +22,8 @@ database_id = "d63faca5-b37d-4c97-93e4-618fbdbe0975"
 migrations_dir = "migrations"
 
 [triggers]
-crons = ["0 * * * *"]
+# Hourly reminders; 21:05 UTC = 00:05 MSK for the New Year greeting.
+crons = ["0 * * * *", "5 21 * * *"]
 
 [observability]
 enabled = true

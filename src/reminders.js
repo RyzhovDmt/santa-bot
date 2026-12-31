@@ -1,10 +1,20 @@
-import { daysBetween, formatDate, hourIn, todayIn } from './dates.js';
+import { daysBetween, formatDate, hourIn, minuteOfDay, todayIn } from './dates.js';
 import { loadActiveGames, markReminder } from './storage.js';
 import { customPhrases, dealToParticipants, nameFor, pickPhrase, stageKey, toneFor, withCatchphrase } from './texts.js';
 import { button, daysText, inline } from './ui.js';
 
 const WISH_EVERY_DAYS = 1;
 const GIFT_EVERY_DAYS = 1;
+
+// New Year greeting for everyone: January 1, from 00:05 (the cron has a separate trigger for it).
+const GREETING_MINUTE = 5;
+const hasGreetings = (game) => customPhrases(game, 'newYear').length > 0;
+
+export function dueGreeting(game, today, minute) {
+  const due = game.status === 'drawn' && today.endsWith('-01-01') && minute >= GREETING_MINUTE
+    && hasGreetings(game) && game.reminders?.newYear !== today;
+  return due ? [{ kind: 'newYear' }] : [];
+}
 
 // Which reminders are due for the game today. Schedule is counted back from the date itself,
 // so reminders don't depend on when the date was set or when the bot was restarted.
@@ -18,10 +28,8 @@ export function dueReminders(game, today) {
     if (left < 0 && !sent.deadlinePassed) due.push({ kind: 'deadlinePassed' });
   }
 
-  // New Year's Eve: a greeting for everyone replaces the gift reminder, if the game has greetings.
-  if (game.status === 'drawn' && today.endsWith('-12-31') && customPhrases(game, 'newYear').length) {
-    return sent.newYear === today ? [] : [{ kind: 'newYear' }];
-  }
+  // New Year's Eve: no gift reminder if the game has greetings, they come right after midnight.
+  if (game.status === 'drawn' && today.endsWith('-12-31') && hasGreetings(game)) return [];
 
   if (game.status === 'drawn' && game.giftDate) {
     const left = daysBetween(today, game.giftDate);
@@ -114,12 +122,14 @@ const CRON_BUDGET = 46;
 // Runs from the hourly cron. Each reminder is marked before sending:
 // after a failure it is skipped rather than sent twice.
 export async function runReminders(app, db, { hour, now = new Date() }) {
-  if (hourIn(app.timeZone, now) < hour) return;
   const today = todayIn(app.timeZone, now);
+  const minute = minuteOfDay(app.timeZone, now);
+  const remindersTime = hourIn(app.timeZone, now) >= hour;
+  if (!remindersTime && !today.endsWith('-01-01')) return;
   let budget = CRON_BUDGET;
 
   for (const game of await loadActiveGames(db)) {
-    for (const reminder of dueReminders(game, today)) {
+    for (const reminder of [...dueGreeting(game, today, minute), ...(remindersTime ? dueReminders(game, today) : [])]) {
       const messages = reminderMessages(game, reminder);
       if (1 + messages.length > budget) continue;
       budget -= 1 + messages.length;
