@@ -1,6 +1,6 @@
 import { daysBetween, formatDate, hourIn, todayIn } from './dates.js';
 import { loadActiveGames, markReminder } from './storage.js';
-import { nameFor, pickPhrase, stageKey, toneFor, withCatchphrase } from './texts.js';
+import { customPhrases, dealToParticipants, nameFor, pickPhrase, stageKey, toneFor, withCatchphrase } from './texts.js';
 import { button, daysText, inline } from './ui.js';
 
 const WISH_EVERY_DAYS = 1;
@@ -16,6 +16,11 @@ export function dueReminders(game, today) {
     const left = daysBetween(today, game.wishDeadline);
     if (left >= 0 && left % WISH_EVERY_DAYS === 0 && sent.wish !== today) due.push({ kind: 'wish', daysLeft: left });
     if (left < 0 && !sent.deadlinePassed) due.push({ kind: 'deadlinePassed' });
+  }
+
+  // New Year's Eve: a greeting for everyone replaces the gift reminder, if the game has greetings.
+  if (game.status === 'drawn' && today.endsWith('-12-31') && customPhrases(game, 'newYear').length) {
+    return sent.newYear === today ? [] : [{ kind: 'newYear' }];
   }
 
   if (game.status === 'drawn' && game.giftDate) {
@@ -71,6 +76,13 @@ export function reminderMessages(game, reminder) {
       text: `⏰ Дедлайн пожеланий в игре «${game.title}» прошёл.\nПожелание готово: ${ready} из ${entries.length}.\n\nМожно проводить жеребьёвку.`,
       extra: inline([[button('🎲 Провести жеребьёвку', 'draw', c)]]),
     }];
+  }
+
+  if (reminder.kind === 'newYear') {
+    return Object.entries(dealToParticipants(game, 'newYear')).map(([to, template]) => {
+      const p = game.participants[to];
+      return { to, text: pickPhrase(game, 'newYear', { name: nameFor(game, p), title: game.title }, { ...toneFor(game, p), template }) };
+    });
   }
 
   // kind === 'gift'

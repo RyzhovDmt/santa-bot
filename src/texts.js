@@ -106,7 +106,7 @@ export const PHRASE_GROUPS = {
 };
 
 // Flavor lists: short words prepended to notifications and catchphrases appended, at random.
-const FLAVOR_MAX_LENGTH = { interjections: 40, addresses: 40, catchphrases: 150, farewells: 150, revealFarewells: 150, revealCredits: 150 };
+const FLAVOR_MAX_LENGTH = { interjections: 40, addresses: 40, catchphrases: 150, farewells: 150, revealFarewells: 150, revealCredits: 150, newYear: 300 };
 const INTERJECTION_CHANCE = 0.6;
 const ADDRESS_CHANCE = 0.75;
 const CATCHPHRASE_CHANCE = 0.5;
@@ -259,6 +259,15 @@ export const PHRASES = {
     placeholders: [],
     defaults: [],
   },
+  newYear: {
+    label: '🎄 Новогоднее поздравление',
+    hint: '31 декабря всем участникам, вместо напоминания о подарке',
+    menuGroup: 'flavor',
+    flavor: true,
+    example: '{name}, с Новым годом!',
+    placeholders: ['name', 'title'],
+    defaults: [],
+  },
   reveal: {
     label: '🎉 Раскрытие Сант',
     hint: 'когда организатор раскрывает, кто кому дарил',
@@ -399,14 +408,37 @@ export function pickPhrase(game, key, vars, options) {
   return decorate(game, renderPhrase(opts.template ?? pickTemplate(game, key, opts), vars), opts);
 }
 
-// One phrase per recipient in random order, repeating only when there are more recipients than phrases.
-// Returns [] if the game has no suitable phrases. Phrases matching `prefer` are used up before the others.
-export function dealPhrases(game, key, count, { filter = () => true, prefer = () => true, random = Math.random } = {}) {
-  const deck = customPhrases(game, key).filter(filter);
+function shuffle(list, random) {
+  const deck = [...list];
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
+  return deck;
+}
+
+// Different random phrases for every participant: { userId: text }. Soft-mode participants choose first
+// and never get harsh ones; phrases repeat only when the list runs out.
+export function dealToParticipants(game, key, random = Math.random) {
+  const all = customPhrases(game, key);
+  const mild = (p) => !p.harsh && !p.noSoft;
+  const soft = (id) => isSoft(game, game.participants[id]);
+  const ids = Object.keys(game.participants).sort((a, b) => soft(b) - soft(a));
+  let deck = [];
+  const dealt = {};
+  for (const id of ids) {
+    const fits = (p) => !soft(id) || mild(p);
+    if (!deck.some(fits)) deck = shuffle(all, random);
+    const index = deck.findIndex(fits);
+    if (index !== -1) dealt[id] = deck.splice(index, 1)[0].text;
+  }
+  return dealt;
+}
+
+// One phrase per recipient in random order, repeating only when there are more recipients than phrases.
+// Returns [] if the game has no suitable phrases. Phrases matching `prefer` are used up before the others.
+export function dealPhrases(game, key, count, { filter = () => true, prefer = () => true, random = Math.random } = {}) {
+  const deck = shuffle(customPhrases(game, key).filter(filter), random);
   const texts = [...deck.filter(prefer), ...deck.filter((p) => !prefer(p))].map((p) => p.text);
   return texts.length ? Array.from({ length: count }, (_, i) => texts[i % texts.length]) : [];
 }
